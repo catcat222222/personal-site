@@ -50,7 +50,26 @@
   #stats .chip { padding: 4px 10px; text-align: center; min-width: 70px; }
   #stats b { display: block; font-size: 17px; line-height: 1.2; color: var(--gold); }
   #stats span { font-size: 11px; opacity: .8; }
-  #sound { position: fixed; right: 14px; top: 78px; z-index: 5; padding: 3px 10px; font-size: 12px; }
+  /* 右上角：左邊音效（音源線開關），右邊音樂（格子音量條） */
+  #audio { position: fixed; right: 14px; top: 78px; z-index: 5; display: flex; align-items: center; gap: 12px; padding: 4px 10px; font-size: 12px; }
+  #audio .grp { display: flex; align-items: center; gap: 6px; }
+  #music { padding-left: 12px; box-shadow: -2px 0 0 #3d3760; }
+  .sw.mini { padding: 0; }
+  .sw.mini svg { width: 80px; height: 28px; }
+  .sw.mini:focus-visible svg { outline-width: 2px; outline-offset: 2px; }
+  .mute[aria-pressed="false"] { opacity: .55; }
+  .mute { background: none; border: 0; padding: 0; color: inherit; font: inherit; cursor: pointer; }
+  .mute:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+  /* 音樂音量：一格比一格高，綠色是開的、灰色是沒開的 */
+  .vol { display: inline-flex; align-items: flex-end; gap: 3px; height: 22px; padding: 0 2px 2px 7px; cursor: pointer; touch-action: none; user-select: none; }
+  .vol i { width: 6px; background: #6b6880; box-shadow: 0 0 0 2px #0e0c1a, inset 0 2px 0 #87849c; }
+  .vol i.on { background: #45b552; box-shadow: 0 0 0 2px #0e0c1a, inset 0 2px 0 #8ff07f; }
+  .vol:hover i:not(.on) { background: #7a7790; }
+  .vol:focus-visible { outline: 2px solid var(--gold); outline-offset: 3px; }
+  .vol.big { height: 36px; gap: 5px; padding-left: 10px; }
+  .vol.big i { width: 11px; box-shadow: 0 0 0 3px #0e0c1a, inset 0 3px 0 #87849c; }
+  .vol.big i.on { box-shadow: 0 0 0 3px #0e0c1a, inset 0 3px 0 #8ff07f; }
+  .set .volrow { display: flex; align-items: flex-end; gap: 10px; padding: 6px 0; }
   #hint { position: fixed; left: 14px; bottom: calc(var(--bar) + 12px); z-index: 4; font-size: 12px; color: #e8e2cf; text-shadow: 2px 2px 0 #000; transition: opacity .3s; }
   body.open #hint { opacity: 0; }
   #hint kbd { text-shadow: none; }
@@ -98,16 +117,10 @@
   .sw[aria-checked="false"] .plug { transform: translateX(-14px); }
   .sw .led { fill: #3a3550; }
   .sw[aria-checked="true"] .led { fill: #7dff6a; }
-  .sw .track { position: relative; flex: none; width: 78px; height: 30px; background: #55506e; box-shadow: 0 0 0 3px #0e0c1a, inset 0 3px 0 rgba(0,0,0,.35); transition: background .2s; }
-  .sw[aria-checked="true"] .track { background: #3fa45b; }
-  .sw .track b { position: absolute; top: 0; bottom: 0; width: 50%; display: grid; place-items: center; font-size: 12px; letter-spacing: 1px; }
-  .sw .track .on { left: 0; } .sw .track .off { right: 0; color: #c9c3e0; }
-  .sw[aria-checked="true"] .off, .sw[aria-checked="false"] .on { visibility: hidden; }
-  .sw .knob { position: absolute; top: 3px; bottom: 3px; left: 3px; width: calc(50% - 6px); background: #f4eedc; box-shadow: 0 0 0 2px #0e0c1a, inset 0 -4px 0 #c9bfa0; transition: left .2s steps(3); }
-  .sw[aria-checked="true"] .knob { left: calc(50% + 3px); }
-  .sw:hover .knob { background: #fff9ea; }
-  .sw:focus-visible { outline: none; } .sw:focus-visible .track { outline: 3px solid var(--gold); outline-offset: 3px; }
-  @media (prefers-reduced-motion: reduce) { .sw .plug, .sw .knob, .sw .track { transition: none; } }
+  .sw { cursor: pointer; }
+  .sw:hover .plug { filter: brightness(1.15); }
+  .sw:focus-visible { outline: none; } .sw:focus-visible svg { outline: 3px solid var(--gold); outline-offset: 3px; }
+  @media (prefers-reduced-motion: reduce) { .sw .plug { transition: none; } }
 
   /* 對話框 */
   /* 資訊欄：固定在右邊、固定大小，翻頁按鈕不會跑位，房間往左讓位 */
@@ -141,6 +154,27 @@
   .df button { border: 0; padding: 4px 10px; background: var(--paper2); box-shadow: 0 0 0 2px var(--ink); }
   .df button:disabled { opacity: .35; cursor: default; }
   .df .n { opacity: .65; }
+  .df button { padding: 7px 14px; font-size: 13px; min-width: 96px; }
+  .df button:not(:disabled):hover { background: #fff9ea; }
+  /* 左右三分之一的翻頁區 */
+  #dlg .box { position: relative; touch-action: pan-y; }
+  #dlg .zone { position: absolute; top: 0; bottom: 0; width: 33.3%; pointer-events: none; display: flex; flex-direction: column; justify-content: center; gap: 4px; opacity: 0; transition: opacity .15s; z-index: 1; }
+  #dlg .zone.l { left: 0; align-items: flex-start; padding-left: 8px; background: linear-gradient(90deg, rgba(27,24,48,.13), rgba(27,24,48,0)); }
+  #dlg .zone.r { right: 0; align-items: flex-end; padding-right: 8px; background: linear-gradient(270deg, rgba(27,24,48,.13), rgba(27,24,48,0)); }
+  #dlg .zone i { font-style: normal; font-size: 34px; line-height: 1; font-weight: 700; color: var(--ink); }
+  #dlg .zone span { max-width: 92%; font-size: 11px; line-height: 1.3; padding: 2px 6px; background: var(--ink); color: #fff9ea; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #dlg .box[data-zone="l"] .zone.l, #dlg .box[data-zone="r"] .zone.r { opacity: 1; }
+  #dlg .box[data-zone="l"], #dlg .box[data-zone="r"] { cursor: pointer; }
+  #dlg .box.hint .zone { animation: zonehint 1.6s steps(4); }
+  #dlg .box.hint .zone span { display: none; }
+  @keyframes zonehint { 0%, 100% { opacity: 0; } 30%, 70% { opacity: .9; } }
+  /* 文章用的小標和引言 */
+  .db h3 { margin: 20px 0 4px; font-size: 16px; line-height: 1.4; padding-left: 10px; box-shadow: inset 4px 0 0 var(--research); }
+  .db blockquote { margin: 6px 0 14px; padding: 8px 12px; background: #fff9ea; box-shadow: 0 0 0 2px var(--ink); font-weight: 700; font-size: 14px; line-height: 1.65; }
+  .db ol { list-style: none; padding: 0; margin: 10px 0; }
+  .db ol li::before { content: attr(data-n); left: 0; top: 4px; width: 18px; height: 18px; font-size: 11px; line-height: 18px; text-align: center; color: #fff; font-weight: 700; }
+  .db b { font-weight: 700; }
+  .dh .rt { opacity: .65; }
   .prof { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; margin: 12px 0; }
   .prof div { background: #fff9ea; padding: 6px 10px; box-shadow: 0 0 0 2px var(--ink); }
   .prof b { display: block; font-size: 20px; line-height: 1.2; }
@@ -194,6 +228,13 @@
   #mapv.parchment .pin.sel i { color: #d4151b; text-shadow: 0 0 3px #fff4d0, 0 0 10px #ffcf5a, 0 0 16px #ffcf5a; }
   #mapv.parchment .pin.sel span { color: #8b1e1e; text-decoration: underline 2px; text-underline-offset: 3px; }
   #m-rest button.sel { background: #ffd84a; }
+  /* 指著的那張卡：金框亮起來，房間裡對應的東西也同時亮 */
+  .card:hover, .card.hl { box-shadow: 0 0 0 3px #ffd84a, 4px 4px 0 3px rgba(0,0,0,.35); }
+  .card.hl:not(.still) { transform: translate(-2px, -2px); }
+  .card.still:hover, .card.still.hl { box-shadow: 0 0 0 3px #ffd84a, inset 0 -4px 0 rgba(0,0,0,.08); }
+  .card.item:hover, .card.item.hl { background: #362e55; box-shadow: 0 0 0 3px #ffd84a, inset 0 0 0 2px var(--c), 4px 4px 0 3px rgba(0,0,0,.35); }
+  .card.item.still:hover, .card.item.still.hl { background: #362e55; box-shadow: 0 0 0 3px #ffd84a, inset 0 0 0 2px var(--c), inset 0 -4px 0 rgba(0,0,0,.25); }
+  .card.doc:hover, .card.doc.hl { filter: brightness(1.06); }
   .card.sel { box-shadow: 0 0 0 3px #ffd84a, 0 0 16px 4px rgba(255,216,74,.55); }
   .card.item.sel { box-shadow: 0 0 0 3px #ffd84a, inset 0 0 0 2px var(--c), 0 0 16px 4px rgba(255,216,74,.55); }
 
@@ -242,7 +283,8 @@
   @media (max-width: 720px) {
     :root { --bar: 70px; }
     #stats { display: none; }
-    #sound { top: 14px; }
+    #audio { top: 14px; flex-direction: column; align-items: flex-end; gap: 6px; }
+    #music { padding-left: 0; box-shadow: none; }
     #hud { padding: 6px 10px 6px 6px; } #hud .face { width: 38px; height: 38px; }
     #bar { gap: 8px; } #bar button { width: 56px; height: 50px; }
     #list { grid-template-columns: 1fr; padding: 6px 14px 14px; }
@@ -250,7 +292,7 @@
     #dlg { top: auto; left: 8px; right: 8px; width: auto; bottom: calc(var(--bar) + 8px); height: 58vh; height: 58dvh; }
     body.open #dlg { bottom: calc(var(--bar) + 8px); }
   }
-  @media (prefers-reduced-motion: reduce) { #stage, #panel, #toast, #title { transition: none; } #title .go, #mapv .pin i, #dlg .box { animation: none; } }
+  @media (prefers-reduced-motion: reduce) { #stage, #panel, #toast, #title { transition: none; } #title .go, #mapv .pin i, #dlg .box, #dlg .zone { animation: none; } }
 </style>
 <script type="importmap">{ "imports": { "three": "./lib/three.module.min.js" } }</script>
 </head>
@@ -263,7 +305,7 @@
   <div><div class="name"><span id="h-name">Thomas</span><span class="lv" id="h-lv">Lv.25</span></div><div class="cls" id="h-cls"></div></div>
 </div>
 <div id="stats"></div>
-<button id="sound" class="dark" type="button">音效：開</button>
+<div id="audio" class="dark"><span class="grp"><span aria-hidden="true">音效</span><button id="sound" type="button" class="sw mini" role="switch" aria-checked="true" aria-label="音效"></button></span><span id="music" class="grp"></span></div>
 <div id="hint"></div>
 <div id="tip" class="dark" hidden><div class="obj"></div><div class="say"></div><div class="how"></div></div>
 

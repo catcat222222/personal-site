@@ -26,14 +26,29 @@ const PROF_FIELD = /^(名字|等級|職業|地點|簡介|數值|Email|GitHub|進
 
 function parseMD(src) {
   src = src.replace(/\r/g, '').replace(/<!--[\s\S]*?-->/g, '').replace(/^---\n[\s\S]*?\n---\n/, '');
-  const out = { profile: { stats: [] }, entries: [] };
+  const out = { profile: { stats: [] }, entries: [], plaques: [], achievements: [], carts: [], reports: [] };
   const parts = src.split(/^# +(.+)$/m);
   for (let i = 1; i < parts.length; i += 2) {
     const h = parts[i].trim(), body = parts[i + 1] || '';
     if (h === '角色') parseProfile(body, out.profile);
+    else if (h === '牆上的牌子') out.plaques = parsePlaques(body);
+    else if (h === '地上的卡帶') out.carts = parseFloorList(body, 24);
+    else if (h === '地上的報告') out.reports = parseFloorList(body, 16);
+    else if (h === '進站成就') out.achievements = body.split('\n').filter((l) => /^- /.test(l)).map((l) => l.slice(2).trim()).filter(Boolean);
     else if (CATS[h] && h !== '設定') out.entries.push(...parseEntries(body, h));
   }
   return out;
+}
+// 進站成就：從 # 進站成就 的清單隨機挑一句，盡量不跟上次一樣
+function pickAchievement(p) {
+  const list = DATA.achievements && DATA.achievements.length ? DATA.achievements : (p.進站成就 ? [p.進站成就] : []);
+  if (!list.length) return '';
+  let last = null;
+  try { last = localStorage.getItem('ach'); } catch (e) {}
+  const pool = list.length > 1 ? list.filter((x) => x !== last) : list;
+  const pick = pool[Math.floor(Math.random() * pool.length)];
+  try { localStorage.setItem('ach', pick); } catch (e) {}
+  return pick;
 }
 function parseProfile(body, p) {
   for (const raw of body.split('\n')) {
@@ -42,6 +57,28 @@ function parseProfile(body, p) {
     if (m[1] === '數值') { const [v, label] = m[2].split(/[｜|]/); p.stats.push({ v: v.trim(), label: (label || '').trim() }); }
     else p[m[1]] = m[2].trim();
   }
+}
+// 一行一塊：- 名字｜年份｜圖案｜點了打開哪一則
+function parsePlaques(body) {
+  const list = [];
+  for (const raw of body.split('\n')) {
+    const l = raw.trim();
+    if (!l.startsWith('- ')) continue;
+    const [name, years, icon, link] = l.slice(2).split(/[｜|]/).map((x) => (x || '').trim());
+    if (name) list.push({ name, years, icon, link });
+  }
+  return list.slice(0, 9);
+}
+// 地上的卡帶／報告：一行一個，- 名字｜滑鼠移上去多顯示的一句話（可省略）
+function parseFloorList(body, max) {
+  const list = [], seen = new Set();
+  for (const raw of body.split('\n')) {
+    const l = raw.trim();
+    if (!l.startsWith('- ')) continue;
+    const [name, say] = l.slice(2).split(/[｜|]/).map((x) => (x || '').trim());
+    if (name && !seen.has(name)) { seen.add(name); list.push({ name, say }); }
+  }
+  return list.slice(0, max);
 }
 function parseEntries(body, cat) {
   const parts = body.split(/^## +(.+)$/m), list = [];
@@ -67,6 +104,10 @@ function parseEntries(body, cat) {
       const cb = l.match(/^- \[( |x|X)\] (.*)$/);
       if (cb) { flush(); e.blocks.push({ t: 'ck', done: cb[1] !== ' ', s: cb[2] }); continue; }
       if (l.startsWith('- ')) { flush(); e.blocks.push({ t: 'li', s: l.slice(2) }); continue; }
+      if (l.startsWith('### ')) { flush(); e.blocks.push({ t: 'h', s: l.slice(4).trim() }); continue; }
+      if (l.startsWith('> ')) { flush(); e.blocks.push({ t: 'q', s: l.slice(2).trim() }); continue; }
+      const ol = l.match(/^(\d+)\. (.*)$/);
+      if (ol) { flush(); e.blocks.push({ t: 'li', s: ol[2], n: +ol[1] }); continue; }
       para.push(l);
     }
     flush();
@@ -501,7 +542,7 @@ function buildWater() {
 
 function buildCat() {
   // 賓士貓：趴著時是一條吐司，站起來會長出四條腿。誰跟著滑鼠走見下面「貓咪跟著走」
-  const c = obj('賓士貓', 5.9, 0.06, 7.4, -Math.PI / 4);
+  const c = obj('賓士貓', 6.6, 0.06, 6.7, -Math.PI / 4);
   const K = 0x1b1b1f, W = 0xf5f5f2;
   const lift = new THREE.Group();
   c.add(lift);
@@ -584,6 +625,108 @@ function buildMic() {
   box(m, -0.11, 2.58, -0.11, 0.22, 0.22, 0.22, 0xb8bec8);
   box(m, 0.25, 0, 0.3, 0.55, 0.04, 0.7, 0xf3ecd6);
   for (let i = 0; i < 5; i++) box(m, 0.3, 0.04, 0.38 + i * 0.11, 0.42, 0.005, 0.02, 0x8b8f99, { noShadow: true });
+}
+
+/* ---------------- 地上散著的遊戲卡帶和腦腦研究報告 ---------------- */
+// 只有滑鼠移上去顯示名字，點了不會打開。內容檔 # 地上的卡帶、# 地上的報告 決定有哪些。
+const FLOOR_ITEM = {};
+const CART_LABEL = [0xd63c3c, 0x2f6fd6, 0xf2c230, 0x3aa655, 0x9b59d0, 0xe67e22, 0x1abc9c, 0xe84393];
+const CART_SHELL = [0x8d929c, 0x2b2d34, 0x5b5f6b, 0x6b5aa8, 0xb8bcc4];
+const REPORT_BAR = [0x8b3a3a, 0x2f5d8a, 0x3f7a4a, 0x7a5a2f, 0x5a3f7a];
+function hashStr(s) { let h = 7; for (const ch of s) h = (Math.imul(h, 31) + ch.codePointAt(0)) | 0; return h >>> 0; }
+function buildCart(g, name) {
+  const h = hashStr(name), lab = CART_LABEL[h % CART_LABEL.length];
+  const sh = CART_SHELL[(h >>> 4) % CART_SHELL.length];
+  let art = CART_LABEL[(h >>> 9) % CART_LABEL.length];
+  if (art === lab) art = CART_LABEL[(CART_LABEL.indexOf(lab) + 3) % CART_LABEL.length];
+  box(g, -0.21, 0, -0.26, 0.42, 0.06, 0.52, sh);
+  box(g, -0.16, 0.06, -0.21, 0.32, 0.01, 0.31, lab, { noShadow: true });
+  box(g, -0.16, 0.07, -0.21, 0.32, 0.006, 0.06, 0xf3f1ea, { noShadow: true });
+  const ax = -0.1 + ((h >>> 13) % 3) * 0.05, az = -0.1 + ((h >>> 15) % 2) * 0.04;
+  box(g, ax, 0.07, az, 0.1, 0.008, 0.1, art, { noShadow: true });
+  box(g, ax + 0.1, 0.07, az + 0.05, 0.06, 0.008, 0.06, 0xf3f1ea, { noShadow: true });
+  for (let i = 0; i < 4; i++) box(g, -0.15 + i * 0.08, 0.06, 0.14, 0.05, 0.012, 0.08, sh === 0x2b2d34 ? 0x45484f : 0x6f747e, { noShadow: true });
+}
+function buildReport(g, name, i) {
+  const h = hashStr(name), bar = REPORT_BAR[h % REPORT_BAR.length];
+  if (i % 3 === 2) {
+    // 裝在牛皮紙夾裡，露出一角
+    box(g, -0.28, 0, -0.36, 0.56, 0.02, 0.72, 0xc89b52);
+    box(g, -0.24, 0.02, -0.4, 0.48, 0.012, 0.6, 0xf3ecd6, { noShadow: true });
+    box(g, -0.24, 0.032, -0.4, 0.48, 0.004, 0.07, bar, { noShadow: true });
+    box(g, -0.28, 0.02, -0.08, 0.56, 0.014, 0.44, 0xd9b26a);
+    box(g, -0.16, 0.034, 0.02, 0.24, 0.004, 0.08, 0xf3ecd6, { noShadow: true });
+    return;
+  }
+  // 兩三頁疊著、歪一點，第一頁有色條、標題和內文
+  box(g, -0.24, 0, -0.31, 0.48, 0.012, 0.64, 0xe4dcc6);
+  const top = new THREE.Group();
+  top.rotation.y = ((h >>> 5) % 2 ? 1 : -1) * 0.12;
+  top.position.y = 0.012;
+  g.add(top);
+  box(top, -0.24, 0, -0.32, 0.48, 0.012, 0.64, 0xf6f1e4);
+  box(top, -0.24, 0.012, -0.32, 0.48, 0.004, 0.08, bar, { noShadow: true });
+  box(top, -0.18, 0.012, -0.19, 0.3, 0.004, 0.04, 0x3a3d45, { noShadow: true });
+  for (let k = 0; k < 6; k++) box(top, -0.18, 0.012, -0.1 + k * 0.065, k === 5 ? 0.2 : 0.36, 0.003, 0.02, 0x9a9da6, { noShadow: true });
+  box(top, 0.14, 0.016, -0.34, 0.03, 0.01, 0.08, C.metal, { noShadow: true });
+}
+// 堆成一座小山：最外圈貼地，往上一圈比一圈小，最上面放一個。卡帶和報告混著堆。
+const HEAP = { x: 5.45, z: 9.0, s: 1.25 };
+function heapSpots(n) {
+  // 由內往外：最上面一個、再一圈一圈往下；最外圈放剩下的
+  const rings = [[0, 1], [0.2, 3], [0.4, 6], [0.62, 8], [0.84, 11]];
+  for (let extra = 0; rings.reduce((a, r) => a + r[1], 0) < n; extra++) rings.push([1.05 + extra * 0.21, 13 + extra * 2]);
+  const counts = [];
+  let left = n;
+  for (const [, cap] of rings) { const k = Math.min(cap, left); counts.push(k); left -= k; }
+  const used = counts.filter((k) => k > 0).length;
+  const spots = [], R = rng(1217);
+  // 外圈先放（墊在底下），越裡面越高
+  for (let ri = used - 1; ri >= 0; ri--) {
+    const [r] = rings[ri], k = counts[ri], L = used - 1 - ri;
+    for (let i = 0; i < k; i++) {
+      const ang = (i / k) * Math.PI * 2 + ri * 0.55 + (R() - 0.5) * 0.3;
+      const d = r * HEAP.s * (0.88 + R() * 0.12);
+      // 山頂往鏡頭那邊偏，後面那面坡比較緩，才看得到後面那幾個
+      const lean = L * 0.14 * HEAP.s;
+      spots.push({ x: HEAP.x + lean + Math.cos(ang) * d, z: HEAP.z + lean + Math.sin(ang) * d, y: (L * 0.14 + i * 0.004) * HEAP.s, ang, d, L, ry: R() * Math.PI * 2 });
+    }
+  }
+  return spots;
+}
+const _ax = new THREE.Vector3(), _q = new THREE.Quaternion();
+function buildFloorItems(carts, reports) {
+  const keys = [], items = [];
+  carts.forEach((it) => items.push({ it, kind: 'cart' }));
+  reports.forEach((it) => items.push({ it, kind: 'report' }));
+  if (!items.length) return keys;
+  // 固定的打亂：同一份清單每次堆出來都一樣
+  const R = rng(42);
+  for (let i = items.length - 1; i > 0; i--) { const j = Math.floor(R() * (i + 1)); [items[i], items[j]] = [items[j], items[i]]; }
+  const spots = heapSpots(items.length);
+  const onRug = (x, z) => (x > 4 && x < 9.6 && z > 5 && z < 10.4 ? 0.065 : 0.005);
+  items.forEach(({ it, kind }, i) => {
+    const sp = spots[i], key = (kind === 'cart' ? '卡帶·' : '報告·') + it.name;
+    if (!sp || OBJ[key]) return;
+    const g = obj(key, sp.x, onRug(HEAP.x, HEAP.z) + sp.y, sp.z, sp.ry);
+    g.scale.setScalar(HEAP.s);
+    if (kind === 'cart') buildCart(g, it.name); else buildReport(g, it.name, i);
+    // 往外斜一點，像從山上滑下來
+    if (sp.d > 0) {
+      _ax.set(-Math.sin(sp.ang), 0, Math.cos(sp.ang));
+      g.quaternion.copy(_q.setFromAxisAngle(_ax, -(sp.L ? 0.42 : 0.1))).multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), sp.ry));
+    }
+    g.userData.noLift = true;
+    FLOOR_ITEM[key] = { name: it.name, say: it.say || (kind === 'cart' ? '遊戲卡帶' : '腦腦研究報告') };
+    keys.push(key);
+  });
+  // 貓繞過這座山走
+  if (keys.length && typeof BLOCK !== 'undefined') {
+    const r = Math.max(...spots.map((p) => p.d)) + 0.3;
+    BLOCK.push([HEAP.x - r, HEAP.z - r, HEAP.x + r, HEAP.z + r]);
+    for (let i = 0; i < GN; i++) for (let j = 0; j < GN; j++) FREE[i * GN + j] = blocked((i + 0.5) * GS, (j + 0.5) * GS) ? 0 : 1;
+  }
+  return keys;
 }
 
 /* ---------------- 選單用的道具模型（不放進房間） ---------------- */
@@ -714,6 +857,73 @@ function thumb(key) {
   return THUMBS[key];
 }
 
+/* ---------------- 地圖左邊牆上的機構牌子（內容在 md 的「# 牆上的牌子」） ---------------- */
+
+// 牌子上的圖案，都是自己畫的像素圖，不是各機構的標誌
+const EMBLEM = {
+  營火: { plate: 0x2f5d4a, pal: { f: 0xe8552d, y: 0xffc64a, w: 0xfff4c2, L: 0x8a5530, l: 0x5a3418 }, rows: [
+    '....f.....', '...ff..f..', '...fyf.ff.', '..fyyff.f.', '..fyyyf...', '.ffyyyyff.', '.fyywwyyf.', '..ffyyff..', '.LLlLLlLL.', 'LLl....lLL'] },
+  學士帽: { plate: 0x6a8fc4, pal: { k: 0x1d1d27, h: 0x46465a, g: 0xf2c14e }, rows: [
+    '....kk....', '..kkhhkk..', 'kkhhhhhhkk', '..kkkkkk.g', '...kkkk..g', '...kkkk..g', '...kkkk.gg', '....kk..gg'] },
+  金幣: { plate: 0x6e2c36, pal: { d: 0xa8741a, y: 0xf2c14e, w: 0xfff4c2 }, rows: [
+    '...dddd...', '..dyyyyd..', '.dyywyyyd.', '.dyyddyyd.', '.dyyddyyd.', '.dyyyyyyd.', '..dyyyyd..', '...dddd...'] },
+  積木: { plate: 0x30405e, pal: { t: 0xf07a5e, r: 0xd8402e, d: 0x8a2218 }, rows: [
+    '.tt...tt..', '.rr...rr..', 'tttttttttt', 'rrrrrrrrrr', 'rrrrrrrrrr', 'rrrrrrrrrr', 'dddddddddd'] },
+  書本: { plate: 0x4a3566, pal: { c: 0x3f8fe0, p: 0xf4f1ea, d: 0x1f4f8a }, rows: [
+    'cccc..cccc', 'cpppccpppc', 'cpppccpppc', 'cpppccpppc', 'cpppccpppc', 'cccccccccc', 'dddd..dddd'] },
+  星星: { plate: 0x30405e, pal: { y: 0xffd84a, w: 0xfff4c2 }, rows: [
+    '....y.....', '....y.....', '...yyy....', 'yyyywyyyy.', '.yyyyyyy..', '..yyyyy...', '..yy.yy...', '.yy...yy..'] },
+  圖表: { plate: 0x1f3a3a, pal: { a: 0x8b8f99, g: 0x3ccf6e, r: 0xef4f4f }, rows: [
+    'a.......g.', 'a......gg.', 'a..r..g...', 'a.rr.gg...', 'a.rgg.....', 'arg.......', 'aaaaaaaaaa'] },
+  螢幕: { plate: 0x7d8aa8, pal: { k: 0x1a1c22, s: 0x10141a, g: 0x3ccf6e, b: 0x5ad1ff, m: 0x8b8f99 }, rows: [
+    'kkkkkkkkkk', 'ksssssssk.', 'ksgsssssk.', 'kssgsbbsk.', 'ksgsssssk.', 'ksssssssk.', 'kkkkkkkkk.', '...mmm....', '.mmmmmmm..'] },
+  盾牌: { plate: 0x1f3a5a, pal: { y: 0xf2c14e, d: 0xa8741a, w: 0xfff4c2 }, rows: [
+    'yyyyyyyyy.', 'ydddddddy.', 'yddwdddddy', 'yddwwddddy', '.yddddddy.', '.yddddddy.', '..yddddy..', '...yddy...', '....yy....'] },
+};
+const PLAQ_W = 1.65, PLAQ_H = 1.55;
+function buildPlaque(key, p, x, y, k) {
+  const g = obj(key, x, y, 0);
+  g.scale.setScalar(k);
+  const em = EMBLEM[p.icon] || EMBLEM.星星, W = PLAQ_W, H = PLAQ_H, f = 0.09;
+  box(g, 0, 0, 0, W, H, 0.05, 0x3a2414);
+  box(g, 0, 0, 0.05, W, f, 0.06, C.wood);
+  box(g, 0, H - f, 0.05, W, f, 0.06, C.wood);
+  box(g, 0, f, 0.05, f, H - 2 * f, 0.06, C.wood);
+  box(g, W - f, f, 0.05, f, H - 2 * f, 0.06, C.wood);
+  box(g, f, f, 0.05, W - 2 * f, H - 2 * f, 0.03, em.plate);
+  for (const [sx, sy] of [[0.16, H - 0.22], [W - 0.22, H - 0.22]]) box(g, sx, sy, 0.08, 0.06, 0.06, 0.03, C.gold, { noShadow: true });
+  // 牌子上不寫字，只放一個大圖案；名字和年份在滑鼠移上去時顯示
+  const es = 0.11, ew = em.rows[0].length * es, eh = em.rows.length * es;
+  sprite(g, em.rows, em.pal, (W - ew) / 2, (H + eh) / 2, 0.08, es, 0.04, 'z');
+  return g;
+}
+// 牌子排在地圖左邊那片牆：x 0.15–4.1、y 2.1–5.98，最多 9 塊
+function buildPlaques(list) {
+  const n = list.length;
+  if (!n) return [];
+  const cols = n <= 2 ? n : n <= 4 ? 2 : 3, rows = Math.ceil(n / cols);
+  const AW = 3.95, AH = 3.88, cw = AW / cols, ch = AH / rows;
+  const k = Math.min(1, (cw - 0.12) / PLAQ_W, (ch - 0.12) / PLAQ_H);
+  return list.map((p, i) => {
+    const c = i % cols, r = Math.floor(i / cols);
+    const key = '牌·' + p.name;
+    // 最後一排不滿的話置中
+    const inRow = Math.min(cols, n - r * cols), shift = (cols - inRow) * cw / 2;
+    buildPlaque(key, p, 0.15 + shift + c * cw + (cw - PLAQ_W * k) / 2, 5.98 - (r + 1) * ch + (ch - PLAQ_H * k) / 2, k);
+    PLAQ[key] = p;
+    return key;
+  });
+}
+const PLAQ = {};
+// 哪一則掛在哪塊牌子上（牌子點了打開那則；選單裡那則也會跟牌子一起亮）
+const PLAQ_OF = new Map();
+// 一則在房間裡對應的東西：先看牆上牌子，再看「模型」
+function roomKey(e) {
+  if (e === 'profile') return 'Thomas';
+  if (!e) return null;
+  return PLAQ_OF.get(e) || (e.模型 && OBJ[e.模型] ? e.模型 : null);
+}
+
 function buildArrow() {
   const a = new THREE.Group();
   const s = 0.08;
@@ -732,12 +942,14 @@ const arrow = buildArrow();
 
 // 每個物品的頂端位置（放選取箭頭）
 const pickables = [];
-for (const [key, g] of Object.entries(OBJ)) {
+function regObj(key) {
+  const g = OBJ[key];
   g.updateMatrixWorld(true);
   const bb = new THREE.Box3().setFromObject(g);
   g.userData.top = new THREE.Vector3((bb.min.x + bb.max.x) / 2, bb.max.y, (bb.min.z + bb.max.z) / 2);
   g.traverse((m) => { if (m.isMesh) { m.userData.owner = key; pickables.push(m); } });
 }
+Object.keys(OBJ).forEach(regObj);
 
 /* ---------------- 鏡頭與畫面大小 ---------------- */
 
@@ -770,10 +982,15 @@ function fit(snap) {
 new ResizeObserver(() => fit()).observe(stage);
 fit();
 
-/* ---------------- 音效（預設開） ---------------- */
+/* ---------------- 音效（預設開）和背景音樂音量（0 到 5 格） ---------------- */
 
-let AC = null, soundOn = true;
-try { soundOn = localStorage.getItem('sound') !== 'off'; } catch (e) {}
+let AC = null, soundOn = true, musicLvl = 4;
+const MUSIC_MAX = 5, MUSIC_GAIN = [0, 0.2, 0.4, 0.65, 1, 1.4];
+try {
+  soundOn = localStorage.getItem('sound') !== 'off';
+  const m = localStorage.getItem('music');
+  if (m !== null && /^[0-5]$/.test(m)) musicLvl = +m;
+} catch (e) {}
 function beep(f, d = 0.05, v = 0.035, delay = 0, type = 'square') {
   if (!soundOn) return;
   AC = AC || new AudioContext();
@@ -790,15 +1007,187 @@ const SFX = {
   hop: () => { beep(330, 0.04, 0.015, 0, 'triangle'); beep(495, 0.05, 0.015, 0.04, 'triangle'); },
   start: () => { beep(523, 0.08); beep(659, 0.08, 0.035, 0.08); beep(784, 0.14, 0.035, 0.16); },
 };
+
+/* ---------------- 背景音樂：用程式即時合成的 8-bit 小曲，沒有音檔 ---------------- */
+// 跟音效同一個開關。瀏覽器規定要先點一下或按一個鍵才能出聲，所以進場那一下才開始放。
+const BGM = (() => {
+  const BPM = 88, STEP = 60 / BPM / 4;
+  const mtof = (m) => 440 * 2 ** ((m - 69) / 12);
+  // 和弦：C → Am → F → G，每個一小節
+  const CH = [[48, 52, 55, 59], [45, 48, 52, 55], [41, 45, 48, 52], [43, 47, 50, 53]];
+  // 旋律：[第幾格, 音, 長度]，一小節 16 格，8 小節一輪；單數輪才有旋律，雙數輪只有伴奏
+  const MEL = [
+    [[0, 76, 3], [3, 79, 3], [6, 81, 2], [8, 79, 2], [10, 76, 2], [12, 74, 4]],
+    [[0, 72, 3], [3, 76, 3], [6, 74, 6], [12, 72, 4]],
+    [[0, 72, 2], [2, 74, 2], [4, 76, 4], [8, 77, 2], [10, 76, 2], [12, 74, 4]],
+    [[0, 74, 3], [3, 71, 3], [6, 67, 6]],
+    [[0, 76, 3], [3, 79, 3], [6, 84, 2], [8, 83, 2], [10, 81, 2], [12, 79, 4]],
+    [[0, 81, 3], [3, 79, 3], [6, 76, 6], [12, 72, 4]],
+    [[0, 77, 2], [2, 76, 2], [4, 74, 2], [6, 72, 2], [8, 74, 4], [12, 76, 4]],
+    [[0, 74, 4], [4, 71, 4], [8, 72, 8]],
+  ];
+  let bus = null, pulse = null, noise = null, timer = null, step = 0, next = 0;
+  function setup() {
+    bus = AC.createGain();
+    bus.gain.value = 0;
+    bus.connect(AC.destination);
+    // 25% 方波，紅白機那種比較薄的聲音
+    const N = 32, re = new Float32Array(N), im = new Float32Array(N);
+    for (let n = 1; n < N; n++) { re[n] = Math.sin(2 * Math.PI * n * 0.25) / (n * Math.PI); im[n] = (1 - Math.cos(2 * Math.PI * n * 0.25)) / (n * Math.PI); }
+    pulse = AC.createPeriodicWave(re, im);
+    noise = AC.createBuffer(1, Math.floor(AC.sampleRate * 0.05), AC.sampleRate);
+    const d = noise.getChannelData(0);
+    for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+  }
+  function note(f, t, d, v, type) {
+    const o = AC.createOscillator(), g = AC.createGain();
+    if (type === 'pulse') o.setPeriodicWave(pulse); else o.type = type;
+    o.frequency.value = f;
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.linearRampToValueAtTime(v, t + 0.012);
+    g.gain.setValueAtTime(v, t + d * 0.55);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + d);
+    o.connect(g).connect(bus);
+    o.start(t); o.stop(t + d + 0.03);
+  }
+  function hat(t, v) {
+    const src = AC.createBufferSource(), hp = AC.createBiquadFilter(), g = AC.createGain();
+    src.buffer = noise; hp.type = 'highpass'; hp.frequency.value = 7000;
+    g.gain.setValueAtTime(v, t); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.04);
+    src.connect(hp).connect(g).connect(bus);
+    src.start(t); src.stop(t + 0.05);
+  }
+  function play(i, t) {
+    const bar = Math.floor(i / 16) % 8, s = i % 16, ch = CH[bar % 4], round = Math.floor(i / 128);
+    if (s === 0 || s === 6 || s === 8 || s === 14) note(mtof(ch[0] + (s === 14 ? 12 : 0)), t, STEP * 2, 0.07, 'triangle');
+    if (s % 2 === 0) note(mtof(ch[(s / 2) % 4] + 12), t, STEP * 1.6, 0.016, 'pulse');
+    if (s % 4 === 2) hat(t, 0.01);
+    if (round % 2 === 1) for (const [at, m, len] of MEL[bar]) if (at === s) note(mtof(m), t, STEP * len * 0.92, 0.014, 'square');
+  }
+  function tick() {
+    while (next < AC.currentTime + 0.3) { play(step, next); step++; next += STEP; }
+  }
+  return {
+    get on() { return !!timer; },
+    start() {
+      if (timer || !musicLvl) return;
+      try {
+        AC = AC || new AudioContext();
+        if (AC.state === 'suspended') AC.resume();
+        if (!bus) setup();
+        const t = AC.currentTime;
+        bus.gain.cancelScheduledValues(t);
+        bus.gain.setValueAtTime(bus.gain.value, t);
+        bus.gain.linearRampToValueAtTime(MUSIC_GAIN[musicLvl], t + 2);
+        next = Math.max(next, t + 0.1);
+        tick();
+        timer = setInterval(tick, 80);
+      } catch (e) { timer = null; }
+    },
+    stop() {
+      if (!timer) return;
+      clearInterval(timer);
+      timer = null;
+      const t = AC.currentTime;
+      bus.gain.cancelScheduledValues(t);
+      bus.gain.setValueAtTime(bus.gain.value, t);
+      bus.gain.linearRampToValueAtTime(0, t + 0.35);
+    },
+    // 播放中調音量：很快滑到新的大小，不會喀一聲
+    vol(v) {
+      if (!timer || !bus) return;
+      const t = AC.currentTime;
+      bus.gain.cancelScheduledValues(t);
+      bus.gain.setValueAtTime(bus.gain.value, t);
+      bus.gain.linearRampToValueAtTime(v, t + 0.15);
+    },
+  };
+})();
+// 第一次點或按鍵之後，瀏覽器才准出聲
+let heard = false;
+function unlockAudio() {
+  if (heard) return;
+  heard = true;
+  if (AC && AC.state === 'suspended') AC.resume();
+  if (musicLvl) BGM.start();
+}
+addEventListener('pointerdown', unlockAudio, { once: true });
+addEventListener('keydown', unlockAudio, { once: true });
+// 切到別的分頁就停，回來再接著放
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) BGM.stop();
+  else if (heard && musicLvl) BGM.start();
+});
+
+// 音效開關：只管點東西時的小音效
 function setSound(on, save = true) {
   soundOn = on;
   if (save) try { localStorage.setItem('sound', on ? 'on' : 'off'); } catch (e) {}
-  $('#sound').textContent = '音效：' + (on ? '開' : '關');
+  $('#sound').setAttribute('aria-checked', on ? 'true' : 'false');
   document.querySelectorAll('[data-snd]').forEach((b) => b.setAttribute('aria-checked', on ? 'true' : 'false'));
   if (on && save) SFX.tab();
 }
 $('#sound').addEventListener('click', () => setSound(!soundOn));
-// 設定裡的音效開關：一條音源線插在開關旁的插孔上，關掉時線會拔出來
+
+// 音樂音量：一格一格變高的長條，綠色是有開的格子，灰色是沒開的
+const VOL_HTML = (big) => `<span class="vol${big ? ' big' : ''}" role="slider" tabindex="0" aria-label="背景音樂音量" aria-valuemin="0" aria-valuemax="${MUSIC_MAX}">${
+  Array.from({ length: MUSIC_MAX }, (_, i) => `<i style="height:${big ? 8 + i * 6 : 5 + i * 4}px"></i>`).join('')}</span>`;
+let lastMusic = musicLvl || 4;
+function setMusic(v, save = true) {
+  v = Math.max(0, Math.min(MUSIC_MAX, v));
+  const changed = v !== musicLvl;
+  musicLvl = v;
+  if (v) lastMusic = v;
+  if (save) try { localStorage.setItem('music', String(v)); } catch (e) {}
+  document.querySelectorAll('.vol').forEach((m) => {
+    m.setAttribute('aria-valuenow', String(v));
+    m.setAttribute('aria-valuetext', v ? `${v} 格` : '關');
+    m.querySelectorAll('i').forEach((b, i) => b.classList.toggle('on', i < v));
+  });
+  document.querySelectorAll('[data-mute]').forEach((b) => {
+    b.setAttribute('aria-pressed', v ? 'true' : 'false');
+  });
+  if (!save) return;
+  if (changed && soundOn) beep(330 + v * 110, 0.05, 0.03);
+  if (!v) BGM.stop();
+  else if (BGM.on) BGM.vol(MUSIC_GAIN[v]);
+  else if (heard && !document.hidden) BGM.start();
+}
+// 在長條上按住左右拖、或點某一格；最左邊格子再往左一點就是關
+function volAt(m, x) {
+  let n = 0;
+  m.querySelectorAll('i').forEach((b) => { if (x >= b.getBoundingClientRect().left) n++; });
+  return n;
+}
+document.addEventListener('pointerdown', (e) => {
+  const m = e.target.closest('.vol');
+  if (!m) return;
+  e.preventDefault();
+  m.focus();
+  setMusic(volAt(m, e.clientX));
+  const move = (ev) => setMusic(volAt(m, ev.clientX));
+  const up = () => { removeEventListener('pointermove', move); removeEventListener('pointerup', up); removeEventListener('pointercancel', up); };
+  addEventListener('pointermove', move);
+  addEventListener('pointerup', up);
+  addEventListener('pointercancel', up);
+});
+document.addEventListener('keydown', (e) => {
+  const m = e.target.closest && e.target.closest('.vol');
+  if (!m) return;
+  const k = e.key, d = { ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1 }[k];
+  if (d) setMusic(musicLvl + d);
+  else if (k === 'Home') setMusic(0);
+  else if (k === 'End') setMusic(MUSIC_MAX);
+  else return;
+  e.preventDefault();
+  e.stopPropagation();
+}, true);
+document.addEventListener('click', (e) => {
+  if (e.target.closest('[data-mute]')) setMusic(musicLvl ? 0 : lastMusic);
+});
+$('#music').innerHTML = `<button type="button" class="mute" data-mute aria-pressed="true">音樂</button>${VOL_HTML(false)}`;
+setMusic(musicLvl, false);
+// 音效開關：一條音源線插在插孔上，點一下拔出來就是關（只管音效）
 const SND_SVG = `<svg viewBox="0 0 116 40" shape-rendering="crispEdges" aria-hidden="true">
   <g class="plug">
     <rect x="-40" y="31" width="50" height="5" fill="#141222"/><rect x="-40" y="31" width="50" height="1" fill="#6f6a94"/>
@@ -817,6 +1206,11 @@ const SND_SVG = `<svg viewBox="0 0 116 40" shape-rendering="crispEdges" aria-hid
   <rect x="90" y="6" width="2" height="28" fill="#0e0c1a"/>
   <rect x="104" y="11" width="6" height="5" class="led"/>
 </svg>`;
+// 不另外放 ON/OFF：點音源線就切換，插著＝開、拔出來＝關
+const SW_INNER = SND_SVG;
+// 右上角也用同一個音源線開關，縮小一點
+$('#sound').innerHTML = SW_INNER;
+setSound(soundOn, false);
 
 /* ---------------- 載入內容、介面 ---------------- */
 
@@ -833,6 +1227,13 @@ async function load() {
     $('#go').textContent = '內容檔讀不到：個人網頁內容.md';
   }
   for (const e of DATA.entries) if (e.模型) (byModel[e.模型] = byModel[e.模型] || []).push(e);
+  // 牌子點了打開它連到的那一則
+  for (const key of buildPlaques(DATA.plaques || [])) {
+    const want = PLAQ[key].link, e = want && DATA.entries.find((x) => x.title === want);
+    if (e) { byModel[key] = [e]; PLAQ_OF.set(e, key); }
+    regObj(key);
+  }
+  for (const key of buildFloorItems(DATA.carts || [], DATA.reports || [])) regObj(key);
   const p = DATA.profile;
   $('#h-name').textContent = p.名字 || 'Thomas';
   $('#h-lv').textContent = 'Lv.' + (p.等級 || '');
@@ -841,7 +1242,7 @@ async function load() {
   $('#face').firstChild.style.width = $('#face').firstChild.style.height = '100%';
   $('#stats').innerHTML = p.stats.slice(0, 3).map((s) => `<div class="chip dark"><b>${esc(s.v)}</b><span>${esc(s.label)}</span></div>`).join('');
   $('#toast-ico').innerHTML = pixSVG(ICONS.盃, { X: '#1b1830', W: '#fff4c2', Y: '#f2c14e' }, 30);
-  $('#toast-t').textContent = p.進站成就 || '';
+  $('#toast-t').textContent = pickAchievement(p);
   $('#hint').innerHTML = touch ? '點物品看說明，再點一下打開' : '滑鼠移到物品上看說明，點一下打開　<kbd>1</kbd>到<kbd>5</kbd> 開選單　<kbd>Esc</kbd> 返回';
   $('#bar').innerHTML = Object.entries(CATS).map(([k, c]) =>
     `<button type="button" class="bevel" data-cat="${k}" aria-pressed="false" style="background:${c.color}">${pixSVG(ICONS[k], { X: '#fff', W: 'rgba(255,255,255,.55)' }, 28)}<span>${k}</span>${touch ? '' : `<i>${c.key}</i>`}</button>`).join('');
@@ -869,6 +1270,8 @@ function canOpen(key) {
 }
 function hoverText(key) {
   if (key === 'Thomas') return { obj: DATA.profile.名字 || 'Thomas', say: DATA.profile.簡介 || '', n: 1 };
+  if (PLAQ[key]) return { obj: PLAQ[key].name, say: PLAQ[key].years || '', n: 1 };
+  if (FLOOR_ITEM[key]) return { obj: FLOOR_ITEM[key].name, say: FLOOR_ITEM[key].say, n: 1 };
   const list = byModel[key] || [];
   const withTip = list.find((e) => e.懸浮);
   return { obj: key, say: withTip ? withTip.懸浮 : (list[0] ? list[0].title : key), n: list.length };
@@ -895,7 +1298,14 @@ function syncLit() {
   for (const k of litKeys) if (!want.has(k)) OBJ[k].traverse((m) => { if (m.isMesh && !m.userData.glow) m.material = mat(m.userData.c); });
   for (const k of want) if (!litKeys.has(k)) OBJ[k].traverse((m) => { if (m.isMesh && !m.userData.glow) m.material = hmat(m.userData.c); });
   litKeys = want;
+  // 選單裡對應同一個東西的那張卡也一起亮（滑鼠指著卡、或指著房間裡的東西都算）
+  const sig = [...want].join('|');
+  if (sig !== litSig) {
+    litSig = sig;
+    document.querySelectorAll('#list [data-m]').forEach((b) => b.classList.toggle('hl', want.has(b.dataset.m)));
+  }
 }
+let litSig = '';
 function placeTip(x, y) {
   const w = tip.offsetWidth, h = tip.offsetHeight;
   let lx = x + 18, ly = y + 18;
@@ -1136,12 +1546,20 @@ function entryHTML(e) {
   let h = `<div class="dh"><span class="tag" style="background:${cat.color}">${e.cat}</span>`;
   if (e.稀有度 && RAR[e.稀有度]) h += `<span class="tag" style="background:${RAR[e.稀有度]}">${esc(e.稀有度)}</span>`;
   if (e.日期) h += `<time>${esc(e.日期)}</time>`;
+  const words = e.blocks.reduce((n, b) => n + b.s.length, 0);
+  if (words > 400) h += `<span class="rt">約 ${Math.max(1, Math.round(words / 400))} 分鐘</span>`;
   h += `<button class="x" type="button" data-close>關閉 <kbd>Esc</kbd></button></div><h2>${esc(e.title)}</h2><div class="db">`;
   let list = null;
-  const close = () => { if (list) { h += '</ul>'; list = null; } };
+  const close = () => { if (list) { h += `</${list}>`; list = null; } };
   for (const b of e.blocks) {
     if (b.t === 'p') { close(); h += `<p>${fmt(b.s)}</p>`; }
-    else { if (!list) { h += '<ul>'; list = 1; } h += `<li class="${b.t === 'ck' ? 'ck' + (b.done ? ' done' : '') : ''}">${fmt(b.s)}</li>`; }
+    else if (b.t === 'h') { close(); h += `<h3>${fmt(b.s)}</h3>`; }
+    else if (b.t === 'q') { close(); h += `<blockquote>${fmt(b.s)}</blockquote>`; }
+    else {
+      const kind = b.n ? 'ol' : 'ul';
+      if (list !== kind) { close(); h += `<${kind}>`; list = kind; }
+      h += `<li class="${b.t === 'ck' ? 'ck' + (b.done ? ' done' : '') : ''}"${b.n ? ` data-n="${b.n}"` : ''}>${fmt(b.s)}</li>`;
+    }
   }
   close();
   for (const src of e.imgs) {
@@ -1166,19 +1584,25 @@ function renderDlg() {
   const e = dlgList[dlgIdx];
   let h = e === 'profile' ? profileHTML() : entryHTML(e);
   if (dlgList.length > 1) {
-    h += `<div class="df"><button type="button" data-prev ${dlgIdx === 0 ? 'disabled' : ''}><kbd>Q</kbd> 上一則</button>`
+    const nm = (x) => (x ? (x === 'profile' ? '角色' : x.title) : '');
+    const pv = dlgList[dlgIdx - 1], nx = dlgList[dlgIdx + 1];
+    h += `<div class="df"><button type="button" data-prev ${pv ? `title="${esc(nm(pv))}"` : 'disabled'}><kbd>Q</kbd> 上一則</button>`
       + `<span class="n">${dlgIdx + 1} / ${dlgList.length}</span>`
-      + `<button type="button" data-next ${dlgIdx === dlgList.length - 1 ? 'disabled' : ''}>下一則 <kbd>E</kbd></button></div>`;
+      + `<button type="button" data-next ${nx ? `title="${esc(nm(nx))}"` : 'disabled'}>下一則 <kbd>E</kbd></button></div>`;
+    // 左右三分之一的翻頁區：滑鼠移過去才淡淡出現箭頭和那一則的標題
+    if (pv) h += `<div class="zone l" aria-hidden="true"><i>‹</i><span>${esc(nm(pv))}</span></div>`;
+    if (nx) h += `<div class="zone r" aria-hidden="true"><i>›</i><span>${esc(nm(nx))}</span></div>`;
   }
   dbox.innerHTML = h;
+  dbox.dataset.zone = '';
   dbox.querySelector('.db').scrollTop = 0;
   markSel(e);
-  const m = e !== 'profile' && e.模型;
-  focusKey = m && OBJ[m] ? m : (e === 'profile' ? 'Thomas' : null);
+  focusKey = dlgOwner || roomKey(e);
 }
-function openList(list, i) {
+let dlgOwner = null;
+function openList(list, i, owner = null) {
   if (!list.length) return;
-  dlgList = list; dlgIdx = i;
+  dlgList = list; dlgIdx = i; dlgOwner = owner;
   renderDlg();
   const was = dlg.hidden;
   dlg.hidden = false;
@@ -1186,11 +1610,18 @@ function openList(list, i) {
   if (was) fit(false);
   tip.hidden = true;
   SFX.open();
+  // 第一次打開有好幾則的資訊欄時，左右兩邊的翻頁區閃一下，讓人知道可以點
+  if (list.length > 1 && !zoneHinted) {
+    zoneHinted = true;
+    dbox.classList.add('hint');
+    setTimeout(() => dbox.classList.remove('hint'), 1600);
+  }
 }
+let zoneHinted = false;
 function openObject(key) {
   if (key === 'Thomas') return openList(['profile'], 0);
   if (MAPS[key]) return openMap(key);
-  openList((byModel[key] || []).filter(openable), 0);
+  openList((byModel[key] || []).filter(openable), 0, PLAQ[key] ? key : null);
 }
 // 正在看的那則：地圖上的標記和下方選單的卡片都亮起來
 function markSel(e) {
@@ -1203,6 +1634,7 @@ function closeDlg() {
   dlg.hidden = true;
   document.body.classList.remove('dlg');
   fit(false);
+  dlgOwner = null;
   focusKey = mapKey;
   SFX.close();
   return true;
@@ -1216,7 +1648,42 @@ dlg.addEventListener('click', (e) => {
   if (e.target.closest('[data-close]')) closeDlg();
   else if (e.target.closest('[data-prev]')) flip(-1);
   else if (e.target.closest('[data-next]')) flip(1);
+  else {
+    const z = zoneAt(e);
+    if (z) flip(z);
+  }
 });
+// 資訊欄的左邊三分之一是上一則、右邊三分之一是下一則。
+// 點在連結、按鈕、捲軸上，或剛拖曳選了字，就不翻頁。
+function zoneAt(e) {
+  if (dlgList.length < 2 || e.target.closest('a, button, input, .dh, .df')) return 0;
+  const sel = getSelection && getSelection();
+  if (sel && !sel.isCollapsed && dbox.contains(sel.anchorNode)) return 0;
+  const db = dbox.querySelector('.db');
+  if (db && e.target === db && e.clientX > db.getBoundingClientRect().left + db.clientWidth) return 0;
+  const r = dbox.getBoundingClientRect(), x = (e.clientX - r.left) / r.width;
+  const d = x < 1 / 3 ? -1 : x > 2 / 3 ? 1 : 0;
+  const n = dlgIdx + d;
+  return d && n >= 0 && n < dlgList.length ? d : 0;
+}
+dbox.addEventListener('pointermove', (e) => {
+  if (e.pointerType !== 'mouse') return;
+  const z = zoneAt(e), v = z < 0 ? 'l' : z > 0 ? 'r' : '';
+  if (dbox.dataset.zone !== v) dbox.dataset.zone = v;
+});
+dbox.addEventListener('pointerleave', () => { dbox.dataset.zone = ''; });
+// 手機：在資訊欄上左右滑也能翻頁（往左滑是下一則）
+let swipe = null;
+dbox.addEventListener('pointerdown', (e) => { if (e.pointerType !== 'mouse') swipe = { x: e.clientX, y: e.clientY, t: performance.now() }; });
+dbox.addEventListener('pointercancel', () => { swipe = null; });
+dbox.addEventListener('pointerup', (e) => {
+  if (!swipe) return;
+  const dx = e.clientX - swipe.x, dy = e.clientY - swipe.y, fast = performance.now() - swipe.t < 600;
+  swipe = null;
+  if (fast && Math.abs(dx) > 60 && Math.abs(dy) < Math.abs(dx) * 0.6) { suppressTap = true; flip(dx < 0 ? 1 : -1); setTimeout(() => { suppressTap = false; }, 350); }
+});
+let suppressTap = false;
+dlg.addEventListener('click', (e) => { if (suppressTap) { e.stopImmediatePropagation(); suppressTap = false; } }, true);
 
 /* ---------------- 下方選單（佔畫面 0.382） ---------------- */
 
@@ -1236,22 +1703,25 @@ function openPanel(cat) {
     $('#p-sub').textContent = '';
     const p = DATA.profile;
     L.innerHTML = `<div class="set">
-      <section class="dark"><h4>音效</h4><p>預設打開。</p><p><button type="button" class="sw" data-snd role="switch" aria-checked="true" aria-label="音效">${SND_SVG}<span class="track"><b class="on">ON</b><b class="off">OFF</b><span class="knob"></span></span></button></p></section>
-      <section class="dark"><h4>操作</h4><p>滑鼠移到物品上看一句話，點一下打開。</p><p>手機：點一下看，再點一下打開。</p><p>鍵盤：1 到 5 開選單，Q、E 翻頁，Esc 返回。</p></section>
+      <section class="dark"><h4>音效</h4><p>點東西、開關視窗時的小聲音。</p><p><button type="button" class="sw" data-snd role="switch" aria-checked="true" aria-label="音效">${SW_INNER}</button></p></section>
+      <section class="dark"><h4>背景音樂</h4><p>點格子或左右拖調大小，拉到最左邊就關掉。</p><p class="volrow"><button type="button" class="mute" data-mute aria-pressed="true">音樂</button>${VOL_HTML(true)}</p></section>
+      <section class="dark"><h4>操作</h4><p>滑鼠移到物品上看一句話，點一下打開。</p><p>手機：點一下看，再點一下打開。</p><p>資訊欄點左邊三分之一看上一則、右邊三分之一看下一則；手機也可以左右滑。</p><p>鍵盤：1 到 5 開選單，Q、E 或左右鍵翻頁，Esc 返回。</p></section>
       <section class="dark"><h4>聯絡</h4>${p.Email ? `<a href="mailto:${esc(p.Email)}">${esc(p.Email)}</a>` : ''}${p.GitHub ? `<a href="${esc(p.GitHub)}" target="_blank" rel="noopener">${esc(p.GitHub.replace(/^https?:\/\//, ''))}</a>` : ''}</section>
     </div>`;
     setSound(soundOn, false);
+    setMusic(musicLvl, false);
   } else {
     $('#p-sub').textContent = `${list.length} 則`;
     const open = list.filter(openable);
     L.innerHTML = list.map((e, i) => cardHTML(e, i, cat)).join('');
+    litSig = null;
     panelList = list;
     if (!dlg.hidden) markSel(dlgList[dlgIdx]);
     L.onclick = (ev) => { const b = ev.target.closest('[data-i]'); if (b) openList(open, open.indexOf(list[+b.dataset.i])); };
-    L.onmouseover = (ev) => { const b = ev.target.closest('[data-i],[data-f]'); const e = b && list[+(b.dataset.i || b.dataset.f)]; focusKey = e && e.模型 && OBJ[e.模型] ? e.模型 : null; };
+    L.onmouseover = (ev) => { const b = ev.target.closest('[data-i],[data-f]'); const e = b && list[+(b.dataset.i || b.dataset.f)]; focusKey = roomKey(e); };
     L.onmouseleave = () => {
       const e = !dlg.hidden && dlgList[dlgIdx];
-      focusKey = e === 'profile' ? 'Thomas' : e && e.模型 && OBJ[e.模型] ? e.模型 : mapKey;
+      focusKey = roomKey(e) || mapKey;
     };
   }
   L.scrollTop = 0;
@@ -1261,8 +1731,9 @@ function openPanel(cat) {
 function cardHTML(e, i, cat) {
   const c = e.稀有度 && RAR[e.稀有度] ? RAR[e.稀有度] : CATS[cat].color;
   const can = openable(e), tagName = can ? 'button' : 'div';
-  const attr = can ? `type="button" data-i="${i}"` : `data-f="${i}"`;
-  const where = e.模型 && OBJ[e.模型] ? `在房間裡：${e.模型}` : '';
+  const rk = roomKey(e);
+  const attr = (can ? `type="button" data-i="${i}"` : `data-f="${i}"`) + (rk ? ` data-m="${esc(rk)}"` : '');
+  const where = rk ? (PLAQ[rk] ? `牆上牌子：${PLAQ[rk].name}` : `在房間裡：${rk}`) : '';
   if (cat === '作品' || cat === '收藏') {
     const src = thumb(e.道具 || e.模型 || '');
     const art = src ? `<img src="${src}" alt="">` : pixSVG(ICONS[cat], { X: '#f4eedc', W: 'rgba(255,255,255,.5)' }, 40);
@@ -1489,7 +1960,7 @@ function start() {
   started = true;
   $('#title').classList.add('gone');
   SFX.start();
-  if (DATA.profile.進站成就) {
+  if ($('#toast-t').textContent) {
     setTimeout(() => $('#toast').classList.add('show'), 800);
     setTimeout(() => $('#toast').classList.remove('show'), 4600);
   }
@@ -1528,7 +1999,7 @@ function frame() {
   ANIM.thomas.rotation.y += (turn - ANIM.thomas.rotation.y) * 0.12;
   const sel = hoverKey || focusKey;
   for (const [key, g] of Object.entries(OBJ)) {
-    if (key === '賓士貓') continue;
+    if (key === '賓士貓' || g.userData.noLift) continue;
     const ty = g.userData.baseY + (key === sel && key !== 'Thomas' ? 0.12 : 0);
     g.position.y += (ty - g.position.y) * 0.25;
   }
