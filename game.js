@@ -11,6 +11,42 @@ const fmt = (s) => esc(s)
   .replace(/\*\*(.+?)\*\*/g, '<b>$1</b>')
   .replace(/\[([^\]]+)\]\((https?:[^)\s]+)\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>');
 
+/* ---------------- 語言 ---------------- */
+// 網址帶 ?lang=en／?lang=zh，或右上角切換過（記在瀏覽器），否則看瀏覽器語言：中文瀏覽器看中文，其他看英文。
+// 英文版讀「個人網頁內容-英文.md」；介面上的字照下面 EN 表換，表裡沒有的就照原本中文顯示。
+const LANG = (() => {
+  const q = new URLSearchParams(location.search).get('lang');
+  if (q === 'en' || q === 'zh') return q;
+  try { const s = localStorage.getItem('lang'); if (s === 'en' || s === 'zh') return s; } catch (e) {}
+  return /^zh/i.test(navigator.language || '') ? 'zh' : 'en';
+})();
+const EN = {
+  研究: 'Research', 作品: 'Works', 存檔: 'Log', 收藏: 'Collection', 設定: 'Settings',
+  傳奇: 'Legendary', 史詩: 'Epic', 稀有: 'Rare', 角色: 'Character', 書架: 'Bookshelf',
+  書桌電腦: 'Desk computer', 紙堆: 'Paper stack', 交易螢幕: 'Trading screens', 世界地圖: 'World map',
+  獎盃: 'Trophy', 貓咪公仔: 'Cat figure', 地球儀: 'Globe', 唱盤: 'Turntable', 聖騎士之劍: "Paladin's sword",
+  疾風劍: 'Windblade', 手套: 'Gloves', 玩水: 'Sea window', 賓士貓: 'Tuxedo cat', 樂高盒: 'LEGO box',
+  遊戲卡匣: 'Game cartridge', 麥克風: 'Microphone',
+  遊戲卡帶: 'Game cartridge', 腦腦研究報告: 'Research report',
+  關閉: 'Close', 收起: 'Hide', 上一則: 'Prev', 下一則: 'Next', 音效: 'Sound', 音樂: 'Music',
+  背景音樂音量: 'Music volume', 關: 'off', 格: 'bars', 選單: 'Menu', 成就解鎖: 'ACHIEVEMENT UNLOCKED',
+  按任意鍵開始: 'Press any key to start', 'Thomas 的房間': "Thomas's room",
+  研究地圖: 'Research map', '紅色是進行中，藍色是做完了。點標記打開。': 'Red is in progress, blue is done. Click a marker to open.',
+  書架上的舊地圖: 'Old map on the bookshelf', '書裡走過的地方。點標記打開。': 'Places these reads went. Click a marker to open.',
+  '沒標地點：': 'No location: ', '點一下打開地圖': 'Click to open the map', '再點一下打開地圖': 'Tap again to open the map',
+  '點一下打開': 'Click to open', '再點一下打開': 'Tap again to open',
+  '點物品看說明，再點一下打開': 'Tap an item to see what it is, tap again to open',
+  語言: 'Language',
+};
+const T = (s) => (LANG === 'en' && EN[s] != null ? EN[s] : s);
+const CONTENT_FILE = LANG === 'en' ? '個人網頁內容-英文.md' : '個人網頁內容.md';
+function setLang(l) {
+  try { localStorage.setItem('lang', l); } catch (e) {}
+  const u = new URL(location.href);
+  u.searchParams.set('lang', l);
+  location.href = u.toString();
+}
+
 /* ---------------- 內容 ---------------- */
 
 const CATS = {
@@ -717,7 +753,7 @@ function buildFloorItems(carts, reports) {
       g.quaternion.copy(_q.setFromAxisAngle(_ax, -(sp.L ? 0.42 : 0.1))).multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), sp.ry));
     }
     g.userData.noLift = true;
-    FLOOR_ITEM[key] = { name: it.name, say: it.say || (kind === 'cart' ? '遊戲卡帶' : '腦腦研究報告') };
+    FLOOR_ITEM[key] = { name: it.name, say: it.say || T(kind === 'cart' ? '遊戲卡帶' : '腦腦研究報告') };
     keys.push(key);
   });
   // 貓繞過這座山走
@@ -1130,7 +1166,7 @@ function setSound(on, save = true) {
 $('#sound').addEventListener('click', () => setSound(!soundOn));
 
 // 音樂音量：一格一格變高的長條，綠色是有開的格子，灰色是沒開的
-const VOL_HTML = (big) => `<span class="vol${big ? ' big' : ''}" role="slider" tabindex="0" aria-label="背景音樂音量" aria-valuemin="0" aria-valuemax="${MUSIC_MAX}">${
+const VOL_HTML = (big) => `<span class="vol${big ? ' big' : ''}" role="slider" tabindex="0" aria-label="${T('背景音樂音量')}" aria-valuemin="0" aria-valuemax="${MUSIC_MAX}">${
   Array.from({ length: MUSIC_MAX }, (_, i) => `<i style="height:${big ? 8 + i * 6 : 5 + i * 4}px"></i>`).join('')}</span>`;
 let lastMusic = musicLvl || 4;
 function setMusic(v, save = true) {
@@ -1141,7 +1177,7 @@ function setMusic(v, save = true) {
   if (save) try { localStorage.setItem('music', String(v)); } catch (e) {}
   document.querySelectorAll('.vol').forEach((m) => {
     m.setAttribute('aria-valuenow', String(v));
-    m.setAttribute('aria-valuetext', v ? `${v} 格` : '關');
+    m.setAttribute('aria-valuetext', v ? `${v} ${T('格')}` : T('關'));
     m.querySelectorAll('i').forEach((b, i) => b.classList.toggle('on', i < v));
   });
   document.querySelectorAll('[data-mute]').forEach((b) => {
@@ -1185,7 +1221,7 @@ document.addEventListener('keydown', (e) => {
 document.addEventListener('click', (e) => {
   if (e.target.closest('[data-mute]')) setMusic(musicLvl ? 0 : lastMusic);
 });
-$('#music').innerHTML = `<button type="button" class="mute" data-mute aria-pressed="true">音樂</button>${VOL_HTML(false)}`;
+$('#music').innerHTML = `<button type="button" class="mute" data-mute aria-pressed="true">${T('音樂')}</button>${VOL_HTML(false)}`;
 setMusic(musicLvl, false);
 // 音效開關：一條音源線插在插孔上，點一下拔出來就是關（只管音效）
 const SND_SVG = `<svg viewBox="0 0 116 40" shape-rendering="crispEdges" aria-hidden="true">
@@ -1212,6 +1248,31 @@ const SW_INNER = SND_SVG;
 $('#sound').innerHTML = SW_INNER;
 setSound(soundOn, false);
 
+// 右上角的語言切換：按鈕寫的是「另一種語言」，點了就換過去（設定面板裡也有一組）
+$('#audio').insertAdjacentHTML('afterbegin', `<span class="grp"><button type="button" id="langbtn" class="mute" data-lang="${LANG === 'en' ? 'zh' : 'en'}" aria-label="${LANG === 'en' ? '切換成中文' : 'Switch to English'}">${LANG === 'en' ? '中文' : 'EN'}</button></span>`);
+document.addEventListener('click', (e) => {
+  const b = e.target.closest('[data-lang]');
+  if (!b) return;
+  e.stopPropagation();
+  if (b.dataset.lang !== LANG) setLang(b.dataset.lang);
+}, true);
+// index.html 裡寫死的中文字，英文版時換掉
+if (LANG === 'en') {
+  document.documentElement.lang = 'en';
+  document.title = T('Thomas 的房間');
+  const md = document.querySelector('meta[name="description"]');
+  if (md) md.content = "Thomas's room: research, projects, the road so far, and things I like.";
+  canvas.setAttribute('aria-label', T('Thomas 的房間'));
+  const sl = $('#audio .grp [aria-hidden="true"]');
+  if (sl) sl.textContent = T('音效');
+  $('#sound').setAttribute('aria-label', T('音效'));
+  $('#p-close').innerHTML = `${T('收起')} <kbd>Esc</kbd>`;
+  $('#bar').setAttribute('aria-label', T('選單'));
+  document.querySelector('[data-mclose]').innerHTML = `${T('關閉')} <kbd>Esc</kbd>`;
+  $('#toast small').textContent = T('成就解鎖');
+  if ($('#go') && $('#go').classList.contains('go')) $('#go').textContent = T('按任意鍵開始');
+}
+
 /* ---------------- 載入內容、介面 ---------------- */
 
 let DATA = { profile: { stats: [] }, entries: [] };
@@ -1220,11 +1281,11 @@ const touch = matchMedia('(hover: none)').matches;
 
 async function load() {
   try {
-    const res = await fetch('個人網頁內容.md', { cache: 'no-store' });
+    const res = await fetch(CONTENT_FILE, { cache: 'no-store' });
     if (!res.ok) throw new Error(res.status);
     DATA = parseMD(await res.text());
   } catch (e) {
-    $('#go').textContent = '內容檔讀不到：個人網頁內容.md';
+    $('#go').textContent = (LANG === 'en' ? 'Could not load the content file: ' : '內容檔讀不到：') + CONTENT_FILE;
   }
   for (const e of DATA.entries) if (e.模型) (byModel[e.模型] = byModel[e.模型] || []).push(e);
   // 牌子點了打開它連到的那一則
@@ -1243,9 +1304,11 @@ async function load() {
   $('#stats').innerHTML = p.stats.slice(0, 3).map((s) => `<div class="chip dark"><b>${esc(s.v)}</b><span>${esc(s.label)}</span></div>`).join('');
   $('#toast-ico').innerHTML = pixSVG(ICONS.盃, { X: '#1b1830', W: '#fff4c2', Y: '#f2c14e' }, 30);
   $('#toast-t').textContent = pickAchievement(p);
-  $('#hint').innerHTML = touch ? '點物品看說明，再點一下打開' : '滑鼠移到物品上看說明，點一下打開　<kbd>1</kbd>到<kbd>5</kbd> 開選單　<kbd>Esc</kbd> 返回';
+  $('#hint').innerHTML = touch ? T('點物品看說明，再點一下打開') : LANG === 'en'
+    ? 'Hover over an item to see what it is, click to open　<kbd>1</kbd>–<kbd>5</kbd> menus　<kbd>Esc</kbd> back'
+    : '滑鼠移到物品上看說明，點一下打開　<kbd>1</kbd>到<kbd>5</kbd> 開選單　<kbd>Esc</kbd> 返回';
   $('#bar').innerHTML = Object.entries(CATS).map(([k, c]) =>
-    `<button type="button" class="bevel" data-cat="${k}" aria-pressed="false" style="background:${c.color}">${pixSVG(ICONS[k], { X: '#fff', W: 'rgba(255,255,255,.55)' }, 28)}<span>${k}</span>${touch ? '' : `<i>${c.key}</i>`}</button>`).join('');
+    `<button type="button" class="bevel" data-cat="${k}" aria-pressed="false" style="background:${c.color}">${pixSVG(ICONS[k], { X: '#fff', W: 'rgba(255,255,255,.55)' }, 28)}<span>${T(k)}</span>${touch ? '' : `<i>${c.key}</i>`}</button>`).join('');
   setSound(soundOn, false);
 }
 
@@ -1274,7 +1337,7 @@ function hoverText(key) {
   if (FLOOR_ITEM[key]) return { obj: FLOOR_ITEM[key].name, say: FLOOR_ITEM[key].say, n: 1 };
   const list = byModel[key] || [];
   const withTip = list.find((e) => e.懸浮);
-  return { obj: key, say: withTip ? withTip.懸浮 : (list[0] ? list[0].title : key), n: list.length };
+  return { obj: T(key), say: withTip ? withTip.懸浮 : (list[0] ? list[0].title : T(key)), n: list.length };
 }
 function setHover(key) {
   if (key === hoverKey) return;
@@ -1286,8 +1349,8 @@ function setHover(key) {
   tip.querySelector('.say').textContent = h.say;
   const n = (byModel[key] || []).filter(openable).length;
   tip.querySelector('.how').textContent = !canOpen(key) ? ''
-    : MAPS[key] ? (touch ? '再點一下打開地圖' : '點一下打開地圖')
-    : (touch ? '再點一下打開' : '點一下打開') + (n > 1 ? `・共 ${n} 則` : '');
+    : MAPS[key] ? T(touch ? '再點一下打開地圖' : '點一下打開地圖')
+    : T(touch ? '再點一下打開' : '點一下打開') + (n > 1 ? (LANG === 'en' ? ` · ${n} entries` : `・共 ${n} 則`) : '');
   tip.hidden = false;
   SFX.hover();
 }
@@ -1543,12 +1606,17 @@ let dlgList = [], dlgIdx = 0;
 
 function entryHTML(e) {
   const cat = CATS[e.cat];
-  let h = `<div class="dh"><span class="tag" style="background:${cat.color}">${e.cat}</span>`;
-  if (e.稀有度 && RAR[e.稀有度]) h += `<span class="tag" style="background:${RAR[e.稀有度]}">${esc(e.稀有度)}</span>`;
+  let h = `<div class="dh"><span class="tag" style="background:${cat.color}">${T(e.cat)}</span>`;
+  if (e.稀有度 && RAR[e.稀有度]) h += `<span class="tag" style="background:${RAR[e.稀有度]}">${esc(T(e.稀有度))}</span>`;
   if (e.日期) h += `<time>${esc(e.日期)}</time>`;
-  const words = e.blocks.reduce((n, b) => n + b.s.length, 0);
-  if (words > 400) h += `<span class="rt">約 ${Math.max(1, Math.round(words / 400))} 分鐘</span>`;
-  h += `<button class="x" type="button" data-close>關閉 <kbd>Esc</kbd></button></div><h2>${esc(e.title)}</h2><div class="db">`;
+  if (LANG === 'en') {
+    const words = e.blocks.reduce((n, b) => n + b.s.split(/\s+/).filter(Boolean).length, 0);
+    if (words > 250) h += `<span class="rt">${Math.max(1, Math.round(words / 220))} min read</span>`;
+  } else {
+    const words = e.blocks.reduce((n, b) => n + b.s.length, 0);
+    if (words > 400) h += `<span class="rt">約 ${Math.max(1, Math.round(words / 400))} 分鐘</span>`;
+  }
+  h += `<button class="x" type="button" data-close>${T('關閉')} <kbd>Esc</kbd></button></div><h2>${esc(e.title)}</h2><div class="db">`;
   let list = null;
   const close = () => { if (list) { h += `</${list}>`; list = null; } };
   for (const b of e.blocks) {
@@ -1571,7 +1639,7 @@ function entryHTML(e) {
 }
 function profileHTML() {
   const p = DATA.profile;
-  let h = `<div class="dh"><span class="tag" style="background:var(--ink)">角色</span><button class="x" type="button" data-close>關閉 <kbd>Esc</kbd></button></div>`;
+  let h = `<div class="dh"><span class="tag" style="background:var(--ink)">${T('角色')}</span><button class="x" type="button" data-close>${T('關閉')} <kbd>Esc</kbd></button></div>`;
   h += `<h2>${esc(p.名字 || 'Thomas')}　<small style="font-size:14px;opacity:.6">Lv.${esc(p.等級 || '')}</small></h2><div class="db">`;
   if (p.簡介) h += `<p>${fmt(p.簡介)}</p>`;
   h += '<div class="prof">' + p.stats.map((s) => `<div><b>${esc(s.v)}</b><span>${esc(s.label)}</span></div>`).join('') + '</div>';
@@ -1584,11 +1652,11 @@ function renderDlg() {
   const e = dlgList[dlgIdx];
   let h = e === 'profile' ? profileHTML() : entryHTML(e);
   if (dlgList.length > 1) {
-    const nm = (x) => (x ? (x === 'profile' ? '角色' : x.title) : '');
+    const nm = (x) => (x ? (x === 'profile' ? T('角色') : x.title) : '');
     const pv = dlgList[dlgIdx - 1], nx = dlgList[dlgIdx + 1];
-    h += `<div class="df"><button type="button" data-prev ${pv ? `title="${esc(nm(pv))}"` : 'disabled'}><kbd>Q</kbd> 上一則</button>`
+    h += `<div class="df"><button type="button" data-prev ${pv ? `title="${esc(nm(pv))}"` : 'disabled'}><kbd>Q</kbd> ${T('上一則')}</button>`
       + `<span class="n">${dlgIdx + 1} / ${dlgList.length}</span>`
-      + `<button type="button" data-next ${nx ? `title="${esc(nm(nx))}"` : 'disabled'}>下一則 <kbd>E</kbd></button></div>`;
+      + `<button type="button" data-next ${nx ? `title="${esc(nm(nx))}"` : 'disabled'}>${T('下一則')} <kbd>E</kbd></button></div>`;
     // 左右三分之一的翻頁區：滑鼠移過去才淡淡出現箭頭和那一則的標題
     if (pv) h += `<div class="zone l" aria-hidden="true"><i>‹</i><span>${esc(nm(pv))}</span></div>`;
     if (nx) h += `<div class="zone r" aria-hidden="true"><i>›</i><span>${esc(nm(nx))}</span></div>`;
@@ -1696,13 +1764,21 @@ function openPanel(cat) {
   if (!wasOpen) fit(false);
   $('#panel').setAttribute('aria-hidden', 'false');
   document.querySelectorAll('#bar button').forEach((b) => b.setAttribute('aria-pressed', b.dataset.cat === cat ? 'true' : 'false'));
-  $('#p-title').textContent = cat;
+  $('#p-title').textContent = T(cat);
   const list = DATA.entries.filter((e) => e.cat === cat);
   const L = $('#list');
   if (cat === '設定') {
     $('#p-sub').textContent = '';
     const p = DATA.profile;
-    L.innerHTML = `<div class="set">
+    const langSec = `<section class="dark"><h4>${LANG === 'en' ? 'Language' : '語言'}</h4><p class="langrow"><button type="button" class="mute" data-lang="zh" aria-pressed="${LANG === 'zh'}">中文</button><button type="button" class="mute" data-lang="en" aria-pressed="${LANG === 'en'}">English</button></p></section>`;
+    L.innerHTML = LANG === 'en' ? `<div class="set">
+      ${langSec}
+      <section class="dark"><h4>Sound</h4><p>Small sounds when you click things and open or close windows.</p><p><button type="button" class="sw" data-snd role="switch" aria-checked="true" aria-label="Sound">${SW_INNER}</button></p></section>
+      <section class="dark"><h4>Music</h4><p>Click a bar or drag left and right to set the volume; all the way left turns it off.</p><p class="volrow"><button type="button" class="mute" data-mute aria-pressed="true">Music</button>${VOL_HTML(true)}</p></section>
+      <section class="dark"><h4>Controls</h4><p>Hover over an item to see one line about it, click to open.</p><p>Phone: tap to see, tap again to open.</p><p>In the info box, click the left third for the previous entry and the right third for the next; on a phone you can also swipe.</p><p>Keyboard: 1 to 5 open the menus, Q, E or the arrow keys turn pages, Esc goes back.</p></section>
+      <section class="dark"><h4>Contact</h4>${p.Email ? `<a href="mailto:${esc(p.Email)}">${esc(p.Email)}</a>` : ''}${p.GitHub ? `<a href="${esc(p.GitHub)}" target="_blank" rel="noopener">${esc(p.GitHub.replace(/^https?:\/\//, ''))}</a>` : ''}</section>
+    </div>` : `<div class="set">
+      ${langSec}
       <section class="dark"><h4>音效</h4><p>點東西、開關視窗時的小聲音。</p><p><button type="button" class="sw" data-snd role="switch" aria-checked="true" aria-label="音效">${SW_INNER}</button></p></section>
       <section class="dark"><h4>背景音樂</h4><p>點格子或左右拖調大小，拉到最左邊就關掉。</p><p class="volrow"><button type="button" class="mute" data-mute aria-pressed="true">音樂</button>${VOL_HTML(true)}</p></section>
       <section class="dark"><h4>操作</h4><p>滑鼠移到物品上看一句話，點一下打開。</p><p>手機：點一下看，再點一下打開。</p><p>資訊欄點左邊三分之一看上一則、右邊三分之一看下一則；手機也可以左右滑。</p><p>鍵盤：1 到 5 開選單，Q、E 或左右鍵翻頁，Esc 返回。</p></section>
@@ -1711,7 +1787,7 @@ function openPanel(cat) {
     setSound(soundOn, false);
     setMusic(musicLvl, false);
   } else {
-    $('#p-sub').textContent = `${list.length} 則`;
+    $('#p-sub').textContent = LANG === 'en' ? `${list.length} ${list.length === 1 ? 'entry' : 'entries'}` : `${list.length} 則`;
     const open = list.filter(openable);
     L.innerHTML = list.map((e, i) => cardHTML(e, i, cat)).join('');
     litSig = null;
@@ -1733,16 +1809,16 @@ function cardHTML(e, i, cat) {
   const can = openable(e), tagName = can ? 'button' : 'div';
   const rk = roomKey(e);
   const attr = (can ? `type="button" data-i="${i}"` : `data-f="${i}"`) + (rk ? ` data-m="${esc(rk)}"` : '');
-  const where = rk ? (PLAQ[rk] ? `牆上牌子：${PLAQ[rk].name}` : `在房間裡：${rk}`) : '';
+  const where = rk ? (LANG === 'en' ? (PLAQ[rk] ? `On the wall: ${PLAQ[rk].name}` : `In the room: ${T(rk)}`) : (PLAQ[rk] ? `牆上牌子：${PLAQ[rk].name}` : `在房間裡：${rk}`)) : '';
   if (cat === '作品' || cat === '收藏') {
     const src = thumb(e.道具 || e.模型 || '');
     const art = src ? `<img src="${src}" alt="">` : pixSVG(ICONS[cat], { X: '#f4eedc', W: 'rgba(255,255,255,.5)' }, 40);
     const line = cat === '收藏' ? (e.懸浮 || '') : [e.日期, where].filter(Boolean).join('　');
     return `<${tagName} ${attr} class="card item${can ? '' : ' still'}" style="--c:${c}"><span class="slot">${art}</span>`
-      + `<span class="txt">${e.稀有度 ? `<em>${esc(e.稀有度)}</em>` : ''}<b>${esc(e.title)}</b>${line ? `<small>${esc(line)}</small>` : ''}</span></${tagName}>`;
+      + `<span class="txt">${e.稀有度 ? `<em>${esc(T(e.稀有度))}</em>` : ''}<b>${esc(e.title)}</b>${line ? `<small>${esc(line)}</small>` : ''}</span></${tagName}>`;
   }
   const cks = e.blocks.filter((b) => b.t === 'ck'), done = cks.filter((b) => b.done).length;
-  const line = [cks.length ? `進度 ${done}/${cks.length}` : '', where].filter(Boolean).join('　');
+  const line = [cks.length ? `${LANG === 'en' ? 'Progress' : '進度'} ${done}/${cks.length}` : '', where].filter(Boolean).join('　');
   return `<${tagName} ${attr} class="card doc ${cat === '存檔' ? 'log' : 'note'}${can ? '' : ' still'}" style="--c:${c}">`
     + `${e.日期 ? `<span class="stamp">${esc(e.日期)}</span>` : ''}<b>${esc(e.title)}</b>${line ? `<small>${esc(line)}</small>` : ''}</${tagName}>`;
 }
@@ -1911,9 +1987,9 @@ function openMap(key) {
   const W = M.lon[1] - M.lon[0], H = M.lat[1] - M.lat[0], cv = $('#m-c');
   if (cv.dataset.k !== key) { (M.style === 'pixel' ? drawPixel : drawParchment)(cv, M); cv.dataset.k = key; }
   $('#mapv').className = M.style;
-  $('#m-tag').textContent = M.tag;
-  $('#m-title').textContent = M.name;
-  $('#m-note').textContent = M.note;
+  $('#m-tag').textContent = T(M.tag);
+  $('#m-title').textContent = T(M.name);
+  $('#m-note').textContent = T(M.note);
   $('#m-wrap').style.setProperty('--ar', W / H);
   let h = '';
   list.forEach((e, i) => e.coords.forEach((c) => {
@@ -1924,7 +2000,7 @@ function openMap(key) {
   }));
   $('#m-pins').innerHTML = h;
   const rest = list.map((e, i) => [e, i]).filter(([e]) => !e.coords.length);
-  $('#m-rest').innerHTML = rest.length ? '沒標地點：' + rest.map(([e, i]) => `<button type="button" data-i="${i}">${esc(e.title)}</button>`).join('') : '';
+  $('#m-rest').innerHTML = rest.length ? T('沒標地點：') + rest.map(([e, i]) => `<button type="button" data-i="${i}">${esc(e.title)}</button>`).join('') : '';
   mapKey = key; mapList = list; focusKey = key;
   if (!dlg.hidden) markSel(dlgList[dlgIdx]);
   $('#mapv').hidden = false;
